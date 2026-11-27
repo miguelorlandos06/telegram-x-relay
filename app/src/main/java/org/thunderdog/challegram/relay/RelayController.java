@@ -86,7 +86,6 @@ public final class RelayController {
     } catch (Exception ignored) {
       return null;
     }
-    return null;
   }
 
   /** ¿Está operativo el transporte relay? */
