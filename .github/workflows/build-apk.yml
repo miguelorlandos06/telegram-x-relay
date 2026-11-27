@@ -35,19 +35,6 @@ jobs:
           fetch-depth: 1
           lfs: true
 
-      - name: Descargar objetos LFS (libtdjni.so y openssl precompilados en submódulos)
-        shell: bash
-        run: |
-          set -e
-          git lfs install --force --skip-repo
-          git lfs pull >/dev/null 2>&1 || true
-          git submodule foreach --recursive 'git lfs install --force --skip-repo >/dev/null 2>&1 || true; git lfs pull || true'
-          BAD=$(find tdlib/src/main/libs tdlib/openssl -name "*.so" -size -2k 2>/dev/null | head -5 || true)
-          if [ -n "$BAD" ]; then
-            echo "ADVERTENCIA: posibles punteros LFS sin resolver:"; echo "$BAD"; exit 1
-          fi
-          echo "LFS OK: binarios tdlib presentes"
-
       - name: Notificar inicio a Telegram
         shell: bash
         env:
@@ -57,6 +44,27 @@ jobs:
           curl -fsS -m 30 -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \
             -H "Content-Type: application/json" \
             -d "{\"chat_id\": \"${TG_GROUP_ID}\", \"text\": \"Telegram Relay APK: compilacion iniciada (armeabi-v7a, flavor latest). Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" >/dev/null || echo "(aviso fallido, se continua)"
+
+      - name: Descargar objetos LFS (libtdjni.so y openssl precompilados en submódulos)
+        shell: bash
+        run: |
+          set -e
+          git lfs install --force --skip-repo
+          git lfs pull >/dev/null 2>&1 || true
+          git submodule foreach --recursive 'git lfs install --force --skip-repo >/dev/null 2>&1 || true; git lfs pull || true'
+          # Un puntero LFS sin resolver = contenido empieza con "version https://git-lfs..."
+          # (los symlinks tipo libssl.so -> libsslx.so son VALIDOS: head sigue el link)
+          BAD=""
+          while IFS= read -r -d '' f; do
+            if head -c 64 "$f" 2>/dev/null | grep -q "git-lfs"; then
+              BAD="$BAD $f"
+            fi
+          done < <(find -L tdlib/src/main/libs tdlib/openssl -name "*.so" -print0 2>/dev/null || true)
+          if [ -n "$BAD" ]; then
+            echo "ADVERTENCIA: punteros LFS sin resolver:$BAD"
+            exit 1
+          fi
+          echo "LFS OK: $(find -L tdlib/src/main/libs -name '*.so' 2>/dev/null | wc -l) binarios .so presentes"
 
       - name: Instalar JDK 25
         uses: actions/setup-java@v4
