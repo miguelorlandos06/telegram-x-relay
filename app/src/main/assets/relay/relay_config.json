@@ -1,0 +1,15 @@
+{
+  "base_url": "",
+  "secret_hex": "",
+  "encryption_enabled": true,
+  "poll_interval_ms": 25,
+  "control_poll_interval_ms": 100,
+  "chunk_size": 131072,
+  "window_size": 32,
+  "ack_every": 8,
+  "connect_timeout_ms": 30000,
+  "http_timeout_ms": 30000,
+  "max_sessions": 32,
+  "user_agent": "curl/8.23.0",
+  "delete_after_read": false
+}
