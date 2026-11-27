@@ -100,13 +100,12 @@ jobs:
           SIGNING_B64: ${{ secrets.RELAY_SIGNING_B64 }}
         run: |
           set -e
+          mkdir -p keystore
           if [ -n "$SIGNING_B64" ]; then
-            mkdir -p keystore
             echo "$SIGNING_B64" | base64 -d | tar -xz -C keystore
             echo "keystore de produccion instalado"
           else
             # Keystore de desarrollo (para pruebas sin secrets)
-            mkdir -p keystore
             PASS=$(openssl rand -hex 16)
             keytool -genkeypair -v -keystore keystore/telegram-relay.jks \
               -alias telegramrelay -keyalg RSA -keysize 2048 -validity 10000 \
@@ -114,6 +113,19 @@ jobs:
               -dname "CN=Telegram Relay, OU=Relay, O=Telegram Relay, L=Havana, C=CU" > /dev/null 2>&1
             printf 'keystore.file=keystore/telegram-relay.jks\nkeystore.password=%s\nkey.alias=telegramrelay\nkey.password=%s\n' "$PASS" "$PASS" > keystore/keystore.properties
             echo "keystore de desarrollo generado"
+          fi
+          # Gradle resuelve rutas relativas contra el CWD del daemon: normalizar a absolutas
+          JKS=$(find "$PWD/keystore" -name "*.jks" -o -name "*.keystore" | head -1)
+          PROP=$(find "$PWD/keystore" -name "*.properties" | head -1)
+          if [ -n "$JKS" ] && [ -n "$PROP" ]; then
+            PASS_STORE=$(grep -oP '^keystore.password=\K.*' "$PROP" | head -1 || true)
+            ALIAS=$(grep -oP '^key.alias=\K.*' "$PROP" | head -1 || true)
+            PASS_KEY=$(grep -oP '^key.password=\K.*' "$PROP" | head -1 || true)
+            printf 'keystore.file=%s\nkeystore.password=%s\nkey.alias=%s\nkey.password=%s\n' \
+              "$JKS" "$PASS_STORE" "$ALIAS" "$PASS_KEY" > keystore/keystore.properties
+            echo "keystore.properties normalizado con ruta absoluta: $JKS"
+          else
+            echo "ERROR: no se encontro .jks o .properties bajo keystore/"; exit 1
           fi
 
       - name: Inyectar configuración del relay (bucket S3 + secreto)
@@ -127,8 +139,8 @@ jobs:
             "base_url": "$BASE_URL",
             "secret_hex": "$SECRET",
             "encryption_enabled": true,
-            "poll_interval_ms": 25,
-            "control_poll_interval_ms": 100,
+            "poll_interval_ms": 100,
+            "control_poll_interval_ms": 300,
             "chunk_size": 131072,
             "window_size": 32,
             "ack_every": 8,
@@ -153,7 +165,7 @@ jobs:
           sdk.dir=$ANDROID_HOME
           rust.dir=$HOME/.rustup
           org.gradle.workers.max=4
-          keystore.file=keystore/keystore.properties
+          keystore.file=$GITHUB_WORKSPACE/keystore/keystore.properties
           app.id=org.thunderdog.challegram
           app.name=Telegram Relay
           app.download_url=https://github.com/${{ github.repository }}/releases
