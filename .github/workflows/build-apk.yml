@@ -127,7 +127,7 @@ jobs:
         run: |
           set -e
           chmod +x gradlew
-          ./gradlew -Pabi=armeabi-v7a assembleLatestRelease --stacktrace --no-configuration-cache
+          ./gradlew -Pabi=armeabi-v7a assembleLatestRelease --stacktrace
 
       - name: Recopilar APK
         shell: bash
