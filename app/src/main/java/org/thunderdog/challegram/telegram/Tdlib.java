@@ -6348,17 +6348,19 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
     // bucket S3. No es un proxy configurable por el usuario: es el
     // transporte nativo de esta app. Los proxies del usuario se ignoran
     // mientras el relay esté activo.
+    TdApi.Proxy effectiveProxy = proxy;
+    int effectiveProxyId = proxyId;
     if (RelayController.isUsable()) {
       TdApi.Proxy relayProxy = RelayController.tdProxy();
       if (relayProxy != null) {
-        proxy = relayProxy;
-        proxyId = Settings.PROXY_ID_NONE;
+        effectiveProxy = relayProxy;
+        effectiveProxyId = Settings.PROXY_ID_NONE;
       }
     }
-    if (proxy != null) {
-      send(client, new TdApi.AddProxy(proxy, true, ""), (addedProxy, error) -> {
+    if (effectiveProxy != null) {
+      send(client, new TdApi.AddProxy(effectiveProxy, true, ""), (addedProxy, error) -> {
         if (addedProxy != null) {
-          setEffectiveProxyId(proxyId);
+          setEffectiveProxyId(effectiveProxyId);
         }
       });
     } else {
