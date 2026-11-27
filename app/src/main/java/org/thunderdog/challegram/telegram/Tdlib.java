@@ -6358,9 +6358,10 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
       }
     }
     if (effectiveProxy != null) {
+      final int appliedProxyId = effectiveProxyId;
       send(client, new TdApi.AddProxy(effectiveProxy, true, ""), (addedProxy, error) -> {
         if (addedProxy != null) {
-          setEffectiveProxyId(effectiveProxyId);
+          setEffectiveProxyId(appliedProxyId);
         }
       });
     } else {
