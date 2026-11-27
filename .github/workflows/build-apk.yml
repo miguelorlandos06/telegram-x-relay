@@ -20,11 +20,43 @@ jobs:
       RELAY_SHARED_SECRET: ${{ secrets.RELAY_SHARED_SECRET }}
 
     steps:
+      - name: Liberar espacio en disco
+        shell: bash
+        run: |
+          sudo rm -rf /opt/hostedtoolcache/CodeQL /usr/share/dotnet /usr/local/lib/ghc \
+            /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/cmake 2>/dev/null || true
+          sudo docker image prune -a -f >/dev/null 2>&1 || true
+          df -h /
+
       - name: Checkout (con submódulos)
         uses: actions/checkout@v4
         with:
           submodules: recursive
           fetch-depth: 1
+          lfs: true
+
+      - name: Descargar objetos LFS (libtdjni.so y openssl precompilados en submódulos)
+        shell: bash
+        run: |
+          set -e
+          git lfs install --force --skip-repo
+          git lfs pull >/dev/null 2>&1 || true
+          git submodule foreach --recursive 'git lfs install --force --skip-repo >/dev/null 2>&1 || true; git lfs pull || true'
+          BAD=$(find tdlib/src/main/libs tdlib/openssl -name "*.so" -size -2k 2>/dev/null | head -5 || true)
+          if [ -n "$BAD" ]; then
+            echo "ADVERTENCIA: posibles punteros LFS sin resolver:"; echo "$BAD"; exit 1
+          fi
+          echo "LFS OK: binarios tdlib presentes"
+
+      - name: Notificar inicio a Telegram
+        shell: bash
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_GROUP_ID: ${{ secrets.TG_GROUP_ID }}
+        run: |
+          curl -fsS -m 30 -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \
+            -H "Content-Type: application/json" \
+            -d "{\"chat_id\": \"${TG_GROUP_ID}\", \"text\": \"Telegram Relay APK: compilacion iniciada (armeabi-v7a, flavor latest). Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" >/dev/null || echo "(aviso fallido, se continua)"
 
       - name: Instalar JDK 25
         uses: actions/setup-java@v4
@@ -140,6 +172,31 @@ jobs:
             sha256sum "$f"
           done
 
+      - name: Enviar APK al grupo de Telegram
+        if: success()
+        continue-on-error: true
+        shell: bash
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_GROUP_ID: ${{ secrets.TG_GROUP_ID }}
+        run: |
+          set -e
+          APK=$(find artifacts -name "*.apk" | head -1)
+          SIZE=$(stat -c%s "$APK")
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          echo "APK: $APK | $SIZE bytes | sha256=$SHA"
+          if [ "$SIZE" -le 52428000 ]; then
+            curl -fsS -m 600 -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendDocument" \
+              -F "chat_id=${TG_GROUP_ID}" \
+              -F "document=@${APK}" \
+              -F "caption=Telegram Relay (armeabi-v7a) | sha256 ${SHA}" >/dev/null
+            echo "APK_ENVIADO_AL_GRUPO"
+          else
+            curl -fsS -m 30 -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \
+              -H "Content-Type: application/json" \
+              -d "{\"chat_id\": \"${TG_GROUP_ID}\", \"text\": \"Telegram Relay APK compilado (${SIZE} bytes). Supera los 50 MB del Bot API: se enviara comprimido.\"}" >/dev/null || true
+          fi
+
       - name: Subir artefacto
         uses: actions/upload-artifact@v4
         with:
@@ -147,3 +204,16 @@ jobs:
           path: artifacts/*.apk
           retention-days: 30
           compression-level: 0
+          if-no-files-found: error
+
+      - name: Notificar fallo a Telegram
+        if: failure()
+        shell: bash
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_GROUP_ID: ${{ secrets.TG_GROUP_ID }}
+        run: |
+          curl -fsS -m 30 -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \
+            -H "Content-Type: application/json" \
+            -d "{\"chat_id\": \"${TG_GROUP_ID}\", \"text\": \"Telegram Relay APK: FALLO la compilacion. Log: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} — el asistente lo corregira.\"}" >/dev/null || echo "(aviso fallido)"
+          exit 0
