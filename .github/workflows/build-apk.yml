@@ -2,6 +2,15 @@ name: build-apk
 
 on:
   workflow_dispatch:
+    inputs:
+      extra_abi:
+        description: 'ABI adicional para pruebas (ej: x86_64)'
+        default: ''
+        required: false
+      skip_tg_send:
+        description: 'No enviar la APK al grupo de Telegram'
+        default: false
+        type: boolean
   push:
     branches: [ main, master ]
 
@@ -205,6 +214,11 @@ jobs:
           set -e
           chmod +x gradlew
           ./gradlew -Pabi=armeabi-v7a assembleLatestRelease --stacktrace
+          EXTRA_ABI="${{ inputs.extra_abi }}"
+          if [ -n "$EXTRA_ABI" ] && [ "$EXTRA_ABI" != "armeabi-v7a" ]; then
+            echo "=== ABI extra para pruebas: $EXTRA_ABI ==="
+            ./gradlew -Pabi="$EXTRA_ABI" assembleLatestRelease --stacktrace
+          fi
 
       - name: Recopilar APK
         shell: bash
@@ -218,7 +232,7 @@ jobs:
           done
 
       - name: Enviar APK al grupo de Telegram
-        if: success()
+        if: success() && inputs.skip_tg_send != true
         continue-on-error: true
         shell: bash
         env:
