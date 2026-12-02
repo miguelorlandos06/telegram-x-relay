@@ -66,6 +66,29 @@ jobs:
           fi
           echo "LFS OK: $(find -L tdlib/src/main/libs -name '*.so' 2>/dev/null | wc -l) binarios .so presentes"
 
+      - name: Instalar libtdjni.so parcheado (transporte relay nativo)
+        shell: bash
+        run: |
+          set -e
+          # Los libtdjni.so del submódulo NO llevan el parche RelayTransport; los
+          # parcheados (compilados con td/mtproto/RelayTransport.cpp) viven en
+          # relay-libs/ dentro de este repo y se sobreescriben encima.
+          for ABI in armeabi-v7a x86_64; do
+            DST=$(find tdlib/src/main/libs -type d -name "$ABI" | head -1)
+            if [ -z "$DST" ]; then
+              echo "ERROR: no se encontró tdlib/src/main/libs/*/$ABI"
+              exit 1
+            fi
+            if [ ! -f "relay-libs/$ABI/libtdjni.so" ]; then
+              echo "ERROR: falta relay-libs/$ABI/libtdjni.so"
+              exit 1
+            fi
+            cp "relay-libs/$ABI/libtdjni.so" "$DST/libtdjni.so"
+            echo "libtdjni.so parcheado instalado en $DST ($(stat -c%s "$DST/libtdjni.so") bytes)"
+          done
+          echo "sha256:"
+          sha256sum tdlib/src/main/libs/*/*/*/libtdjni.so
+
       - name: Instalar JDK 25
         uses: actions/setup-java@v4
         with:
@@ -134,21 +157,23 @@ jobs:
           set -e
           BASE_URL="${RELAY_BASE_URL:-}"
           SECRET="${RELAY_SHARED_SECRET:-}"
+          # Campos exactos que lee S3RelayConfig.fromJson (protocolo TRP v1):
+          # la APK nunca hace LIST, hace polling GET del nombre exacto de cada
+          # respuesta; chunks ultrapequeños para conexiones malas.
           cat > app/src/main/assets/relay/relay_config.json <<JSON
           {
             "base_url": "$BASE_URL",
             "secret_hex": "$SECRET",
             "encryption_enabled": true,
-            "poll_interval_ms": 100,
-            "control_poll_interval_ms": 300,
-            "chunk_size": 131072,
-            "window_size": 32,
-            "ack_every": 8,
+            "poll_interval_ms": 50,
+            "poll_max_interval_ms": 160,
+            "push_poll_interval_ms": 100,
+            "chunk_size": 16384,
             "connect_timeout_ms": 30000,
             "http_timeout_ms": 30000,
-            "max_sessions": 32,
+            "max_connections": 16,
             "user_agent": "curl/8.23.0",
-            "delete_after_read": false
+            "default_user_id": "0"
           }
           JSON
           if [ -n "$BASE_URL" ] && [ -n "$SECRET" ]; then

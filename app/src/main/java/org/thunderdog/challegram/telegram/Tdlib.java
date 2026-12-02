@@ -1305,6 +1305,8 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
     }
 
     final long myUserId = myUserId();
+    // Telegram Relay: el id real del usuario nombra los objetos del bucket.
+    RelayController.onTelegramUserIdKnown(myUserId);
     context().onAuthStateChanged(this, newAuthState, newStatus, myUserId);
     listeners().updateAuthorizationState(newAuthState);
     if (newStatus != Status.READY) {
@@ -6344,10 +6346,10 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
 
   private void setProxy (Client client, int proxyId, @Nullable TdApi.Proxy proxy) {
     // Telegram Relay: si el transporte S3 embebido está operativo, TODA la
-    // conexión de TDLib se enruta por el SOCKS5 local que tunela vía el
-    // bucket S3. No es un proxy configurable por el usuario: es el
-    // transporte nativo de esta app. Los proxies del usuario se ignoran
-    // mientras el relay esté activo.
+    // conexión de TDLib usa el relay como transporte NATIVO (marcador
+    // "relay-native" → socket unix abstracto + protocolo propio, sin SOCKS5).
+    // No es un proxy configurable por el usuario: es el transporte de esta
+    // app. Los proxies del usuario se ignoran mientras el relay esté activo.
     TdApi.Proxy effectiveProxy = proxy;
     int effectiveProxyId = proxyId;
     if (RelayController.isUsable()) {

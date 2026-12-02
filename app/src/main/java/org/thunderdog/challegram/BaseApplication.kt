@@ -39,9 +39,10 @@ class BaseApplication : TgxApplication(), Configuration.Provider {
     super.onCreate()
     scope = MainScope()
 
-    // Telegram Relay: arranque del transporte S3 embebido. Debe iniciarse
-    // antes de que TdlibManager cree los primeros clientes TDLib para que
-    // setProxy() ya encuentre el SOCKS5 local operativo.
+    // Telegram Relay: arranque del transporte nativo (socket unix abstracto
+    // + protocolo pet_/resp_ sobre el bucket S3). Debe iniciarse antes de
+    // que TdlibManager cree los primeros clientes TDLib para que setProxy()
+    // ya encuentre el transporte operativo.
     try {
       org.thunderdog.challegram.relay.RelayController.start(applicationContext)
     } catch (t: Throwable) {

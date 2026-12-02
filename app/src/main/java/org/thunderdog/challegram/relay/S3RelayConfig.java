@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Configuración del transporte relay del cliente. */
+/** Configuración del transporte relay (protocolo TRP). */
 public final class S3RelayConfig {
   // Endpoint del bucket S3 que hace de canal de transporte.
   public final String baseUrl;
@@ -22,44 +22,41 @@ public final class S3RelayConfig {
   public final byte[] sharedSecret;
   // Cifrado AES-GCM de payloads (sobre TDS3). El servidor debe tener ENCRYPTION_ENABLED=true.
   public final boolean encryptionEnabled;
-  // Intervalo de sondeo cuando no hay datos (ms). Menor = menor latencia, más peticiones.
+  // Intervalo inicial de polling GET de la respuesta (ms).
   public final int pollIntervalMs;
-  // Intervalo de sondeo de la cola de control (ms).
-  public final int controlPollIntervalMs;
-  // Tamaño máximo de frame hacia el servidor (bytes).
+  // Techo del backoff de polling (ms).
+  public final int pollMaxIntervalMs;
+  // Polling del canal push en reposo (ms).
+  public final int pushPollIntervalMs;
+  // Tamaño máximo de chunk subido (pet) — ultra pequeño para conexiones malas.
   public final int chunkSize;
-  // Frames en vuelo máximos sin ack.
-  public final int windowSize;
-  // Enviar ack al servidor cada N frames leídos.
-  public final int ackEvery;
-  // Timeout de connect TCP al destino (ms).
+  // Timeout del ciclo completo de una conexión (ms).
   public final int connectTimeoutMs;
   // Timeout HTTP por petición (ms).
   public final int httpTimeoutMs;
-  // Máximo de sesiones simultáneas (conexiones SOCKS5 atendidas).
-  public final int maxSessions;
+  // Máximo de conexiones virtuales simultáneas (una por conexión de TDLib).
+  public final int maxConnections;
   // User-Agent de las peticiones al bucket.
   public final String userAgent;
-  // Borrar frames tras leerlos (menos almacenamiento, sin reintentos).
-  public final boolean deleteAfterRead;
+  // Id de usuario por defecto para nombrar objetos (se actualiza con el real).
+  public final String defaultUserId;
 
   public S3RelayConfig(String baseUrl, byte[] sharedSecret, boolean encryptionEnabled,
-                       int pollIntervalMs, int controlPollIntervalMs, int chunkSize, int windowSize,
-                       int ackEvery, int connectTimeoutMs, int httpTimeoutMs, int maxSessions,
-                       String userAgent, boolean deleteAfterRead) {
+                       int pollIntervalMs, int pollMaxIntervalMs, int pushPollIntervalMs, int chunkSize,
+                       int connectTimeoutMs, int httpTimeoutMs, int maxConnections,
+                       String userAgent, String defaultUserId) {
     this.baseUrl = stripTrailingSlash(baseUrl);
     this.sharedSecret = sharedSecret;
     this.encryptionEnabled = encryptionEnabled;
     this.pollIntervalMs = pollIntervalMs;
-    this.controlPollIntervalMs = controlPollIntervalMs;
+    this.pollMaxIntervalMs = pollMaxIntervalMs;
+    this.pushPollIntervalMs = pushPollIntervalMs;
     this.chunkSize = chunkSize;
-    this.windowSize = windowSize;
-    this.ackEvery = ackEvery;
     this.connectTimeoutMs = connectTimeoutMs;
     this.httpTimeoutMs = httpTimeoutMs;
-    this.maxSessions = maxSessions;
+    this.maxConnections = maxConnections;
     this.userAgent = userAgent != null && !userAgent.trim().isEmpty() ? userAgent.trim() : "curl/8.23.0";
-    this.deleteAfterRead = deleteAfterRead;
+    this.defaultUserId = defaultUserId != null ? defaultUserId : "0";
   }
 
   private static String stripTrailingSlash(String s) {
@@ -71,19 +68,18 @@ public final class S3RelayConfig {
     return t;
   }
 
-  /** Valores por defecto orientados a máxima velocidad (y silencio en idle). */
+  /** Valores por defecto: chunks ultrapequeños + polling agresivo. */
   public static S3RelayConfig defaults(String baseUrl, byte[] secret) {
     return new S3RelayConfig(
         baseUrl, secret, true,
-        25,   // pollIntervalMs
-        100,  // controlPollIntervalMs
-        131072, // chunkSize (128 KiB: equilibrio PUT-latencia)
-        32,   // windowSize
-        8,    // ackEvery
+        50,    // pollIntervalMs
+        160,   // pollMaxIntervalMs
+        100,   // pushPollIntervalMs
+        16384, // chunkSize (16 KiB: chunks ultra pequeños para conexiones malas)
         30000, 30000,
-        32,
+        16,
         "curl/8.23.0",
-        false
+        "0"
     );
   }
 
@@ -151,16 +147,15 @@ public final class S3RelayConfig {
         baseUrl,
         secret,
         bool(m, "encryption_enabled", true),
-        (int) longVal(m, "poll_interval_ms", 25, 5, 2000),
-        (int) longVal(m, "control_poll_interval_ms", 100, 20, 5000),
-        (int) longVal(m, "chunk_size", 131072, 4096, 8388608),
-        (int) longVal(m, "window_size", 32, 1, 128),
-        (int) longVal(m, "ack_every", 8, 1, 32),
+        (int) longVal(m, "poll_interval_ms", 50, 5, 2000),
+        (int) longVal(m, "poll_max_interval_ms", 160, 20, 5000),
+        (int) longVal(m, "push_poll_interval_ms", 100, 20, 5000),
+        (int) longVal(m, "chunk_size", 16384, 1024, 262144),
         (int) longVal(m, "connect_timeout_ms", 30000, 1000, 180000),
         (int) longVal(m, "http_timeout_ms", 30000, 2000, 120000),
-        (int) longVal(m, "max_sessions", 16, 1, 64),
+        (int) longVal(m, "max_connections", 16, 1, 64),
         str(m, "user_agent", "curl/8.23.0"),
-        bool(m, "delete_after_read", false)
+        str(m, "default_user_id", "0")
     );
   }
 
